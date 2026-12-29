@@ -1,5 +1,5 @@
-const CACHE_NAME = 'master-work-plan-v2';
-const RUNTIME_CACHE = 'master-work-plan-runtime-v2';
+const CACHE_NAME = 'master-work-plan-v3-auth';
+const RUNTIME_CACHE = 'master-work-plan-runtime-v3-auth';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

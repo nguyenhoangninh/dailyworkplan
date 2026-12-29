@@ -718,9 +718,30 @@
 </head>
 <body class="p-6">
 
-    <div class="max-w-[98%] mx-auto bg-white p-8 rounded-2xl shadow-[0_2px_8px_rgba(15,23,42,0.05)] border border-[#e2e8f0]">
+    <!-- MÀN HÌNH ĐĂNG NHẬP GOOGLE (AUTH GATE) -->
+    <div id="authGate" class="min-h-[82vh] flex items-center justify-center">
+        <div class="w-full max-w-md bg-white p-8 rounded-2xl shadow-[0_8px_30px_rgba(15,23,42,0.08)] border border-[#e2e8f0] text-center">
+            <div class="w-12 h-12 rounded-2xl bg-[#007aff] text-white font-extrabold text-xl flex items-center justify-center mx-auto mb-4 shadow-md">W</div>
+            <h2 class="text-xl font-bold text-[#1e293b] mb-2">Master Work Plan</h2>
+            <p id="authSubtitle" class="text-sm text-[#64748b] mb-6 leading-relaxed">
+                Hệ thống quản lý kế hoạch công việc nội bộ. Vui lòng đăng nhập bằng tài khoản Google đã được cấp quyền.
+            </p>
+            <div id="authStatus" class="hidden text-left text-xs p-3.5 rounded-xl mb-5 border"></div>
+            <button id="authSignInBtn" type="button" onclick="signInWithGoogle()" class="w-full py-3 px-5 bg-[#007aff] hover:bg-[#2563eb] text-white font-bold rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                <span>Đăng nhập bằng Google</span>
+            </button>
+            <button id="authSignOutBtn" type="button" onclick="signOutUser()" class="hidden w-full mt-3 py-2.5 px-4 bg-[#f1f5f9] hover:bg-[#e2e8f0] text-[#334155] font-semibold rounded-xl transition-colors cursor-pointer">
+                Đăng xuất / Đổi tài khoản
+            </button>
+            <p class="text-[11px] text-[#94a3b8] mt-6 pt-4 border-t border-[#f1f5f9]">
+                Bảo vệ bởi Firebase Authentication &amp; Realtime Database Security Rules
+            </p>
+        </div>
+    </div>
+
+    <div id="appShell" class="hidden max-w-[98%] mx-auto bg-white p-8 rounded-2xl shadow-[0_2px_8px_rgba(15,23,42,0.05)] border border-[#e2e8f0]">
         <!-- HEADER WITH TITLE, TABS AND ZOOM CONTROLS -->
-        <div class="flex justify-between items-center gap-6 mb-6 flex-wrap">
+        <div class="flex justify-between items-center gap-4 mb-6 flex-wrap">
             <h1 class="text-2xl font-bold text-[#1e293b] tracking-tight">Master Work Plan</h1>
             
             <!-- TABS NAV (Segmented Control) -->
@@ -744,6 +765,12 @@
                 <button class="zoom-btn" onclick="zoomIn()">+</button>
                 <button class="zoom-btn zoom-btn-fit" onclick="zoomFit()" title="Fit to screen">Fit</button>
                 <button class="zoom-btn" onclick="zoomReset()" style="background: linear-gradient(135deg, #86868b 0%, #6b6b70 100%); box-shadow: 0 2px 6px rgba(0,0,0,0.15);">Reset</button>
+            </div>
+
+            <!-- TÀI KHOẢN ĐANG ĐĂNG NHẬP -->
+            <div class="flex items-center gap-2 text-xs">
+                <span id="authUserEmail" class="px-2.5 py-1.5 rounded-lg bg-[#f1f5f9] text-[#334155] font-semibold"></span>
+                <button type="button" onclick="signOutUser()" class="px-3 py-1.5 rounded-lg border border-[#cbd5e1] text-[#475569] hover:bg-[#f1f5f9] font-semibold cursor-pointer">Đăng xuất</button>
             </div>
         </div>
         
@@ -857,9 +884,10 @@
     <!-- SCRIPT FIREBASE & LOGIC -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
         import { getDatabase, ref, onValue, push, remove, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-        // CẤU HÌNH FIREBASE
+        // CẤU HÌNH FIREBASE (Web client identifier; bảo mật bằng Firebase Auth + database.rules.json)
         const firebaseConfig = {
             apiKey: "AIzaSyA8XGvUoCBWs8WUlwC2hUEHPF6RQl6eSM0",
             authDomain: "dailyworkplan-de669.firebaseapp.com",
@@ -870,8 +898,59 @@
             appId: "1:703304226095:web:4b75c9cb7d2f9f32f57dda"
         };
         const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
         const db = getDatabase(app);
         const tasksRef = ref(db, 'tasks');
+        let unsubTasks = null;
+
+        function setAuthNotice(msg, isError = false) {
+            const box = document.getElementById('authStatus');
+            if (!box) return;
+            if (!msg) {
+                box.classList.add('hidden');
+                box.textContent = '';
+                return;
+            }
+            box.className = isError
+                ? 'text-left text-xs p-3.5 rounded-xl mb-5 border bg-[#fef2f2] border-[#fecaca] text-[#991b1b] leading-relaxed whitespace-pre-line'
+                : 'text-left text-xs p-3.5 rounded-xl mb-5 border bg-[#eff6ff] border-[#bfdbfe] text-[#1e40af] leading-relaxed whitespace-pre-line';
+            box.textContent = msg;
+        }
+
+        function showAuthGate(signedIn) {
+            document.getElementById('authGate')?.classList.remove('hidden');
+            document.getElementById('appShell')?.classList.add('hidden');
+            document.getElementById('authSignInBtn')?.classList.toggle('hidden', !!signedIn);
+            document.getElementById('authSignOutBtn')?.classList.toggle('hidden', !signedIn);
+        }
+
+        function showAppShell(user) {
+            document.getElementById('authGate')?.classList.add('hidden');
+            document.getElementById('appShell')?.classList.remove('hidden');
+            const emailEl = document.getElementById('authUserEmail');
+            if (emailEl) emailEl.textContent = user?.email || user?.displayName || '';
+        }
+
+        window.signInWithGoogle = async function() {
+            try {
+                setAuthNotice('Đang mở cửa sổ đăng nhập Google…', false);
+                const provider = new GoogleAuthProvider();
+                provider.setCustomParameters({ prompt: 'select_account' });
+                await signInWithPopup(auth, provider);
+            } catch (err) {
+                setAuthNotice(`Đăng nhập không thành công: ${err?.message || err}`, true);
+            }
+        };
+
+        window.signOutUser = async function() {
+            try {
+                if (unsubTasks) { unsubTasks(); unsubTasks = null; }
+                window.allTasks = [];
+                await signOut(auth);
+            } catch (err) {
+                setAuthNotice(`Lỗi đăng xuất: ${err?.message || err}`, true);
+            }
+        };
 
         const STATUS_MAP = { "Not Start": 0, "Pending": 25, "In Progress": 50, "Complete": 100 };
 
@@ -952,22 +1031,45 @@
             }
         };
 
-        onValue(tasksRef, (snapshot) => {
-            window.allTasks = [];
-            snapshot.forEach((child) => { window.allTasks.push({ dbKey: child.key, ...child.val() }); });
-            
-            window.allTasks.sort((a, b) => {
-                let aParts = a.taskId.split('.').map(Number);
-                let bParts = b.taskId.split('.').map(Number);
-                for(let i=0; i < Math.max(aParts.length, bParts.length); i++) {
-                    let av = aParts[i] || 0; let bv = bParts[i] || 0;
-                    if(av !== bv) return av - bv;
-                }
-                return 0;
+        onAuthStateChanged(auth, (user) => {
+            if (unsubTasks) { unsubTasks(); unsubTasks = null; }
+            if (!user) {
+                window.allTasks = [];
+                setAuthNotice('');
+                showAuthGate(false);
+                return;
+            }
+            setAuthNotice(`Đang kiểm tra quyền truy cập cho ${user.email || user.uid}…`, false);
+            showAuthGate(true);
+            unsubTasks = onValue(tasksRef, (snapshot) => {
+                setAuthNotice('');
+                showAppShell(user);
+                window.allTasks = [];
+                snapshot.forEach((child) => { window.allTasks.push({ dbKey: child.key, ...child.val() }); });
+                
+                window.allTasks.sort((a, b) => {
+                    let aParts = a.taskId.split('.').map(Number);
+                    let bParts = b.taskId.split('.').map(Number);
+                    for(let i=0; i < Math.max(aParts.length, bParts.length); i++) {
+                        let av = aParts[i] || 0; let bv = bParts[i] || 0;
+                        if(av !== bv) return av - bv;
+                    }
+                    return 0;
+                });
+                updateTabCounts();
+                if(window.currentTab === 'OVERVIEW') { renderOverview(); }
+                else { renderView(); }
+            }, (err) => {
+                window.allTasks = [];
+                showAuthGate(true);
+                const denied = /permission_denied|PERMISSION_DENIED/i.test(String(err?.code || err?.message || ''));
+                setAuthNotice(
+                    denied
+                        ? `Tài khoản ${user.email || ''} chưa được cấp quyền truy cập dữ liệu.\n\nMã UID: ${user.uid}\n\nQuản trị viên cần thêm UID này vào mục allowedUsers/${user.uid}: true trên Firebase Realtime Database.`
+                        : `Không tải được dữ liệu: ${err?.message || err}`,
+                    true
+                );
             });
-            updateTabCounts();
-            if(window.currentTab === 'OVERVIEW') { renderOverview(); }
-            else { renderView(); }
         });
 
         // Khởi tạo: mở tab Tổng quan khi tải trang (đặt đúng trạng thái ẩn/hiện)

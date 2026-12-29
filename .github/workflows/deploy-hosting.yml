@@ -1,0 +1,52 @@
+name: Deploy Firebase Hosting (Private Repo Free)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate_and_deploy:
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_DEPLOY_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DAILYWORKPLAN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate JSON configs & HTML auth gate
+        run: |
+          node -e "
+            const fs = require('fs');
+            JSON.parse(fs.readFileSync('firebase.json', 'utf8'));
+            JSON.parse(fs.readFileSync('.firebaserc', 'utf8'));
+            const rules = JSON.parse(fs.readFileSync('database.rules.json', 'utf8'));
+            if (rules.rules['.read'] !== false || rules.rules['.write'] !== false) {
+              throw new Error('Root RTDB rules must default-deny!');
+            }
+            const html = fs.readFileSync('index.html', 'utf8');
+            if (!html.includes('onAuthStateChanged') || !html.includes('signInWithPopup')) {
+              throw new Error('index.html must include Firebase Google Auth gate!');
+            }
+            console.log('dailyworkplan security validation passed');
+          "
+
+      - name: Deploy to Firebase Hosting (when secret is configured)
+        if: env.FIREBASE_DEPLOY_KEY != ''
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DAILYWORKPLAN }}
+          channelId: live
+          projectId: dailyworkplan-de669
+
+      - name: Skip notice if hosting secret not yet added
+        if: env.FIREBASE_DEPLOY_KEY == ''
+        run: |
+          echo "Validation passed. Add GitHub Secret FIREBASE_SERVICE_ACCOUNT_DAILYWORKPLAN (see SECURITY_HARDENING.md) to enable automatic Firebase Hosting deployment."
